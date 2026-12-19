@@ -1,0 +1,1626 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tactical Low-Poly FPS - Arena Edition</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+        body {
+            overflow: hidden;
+            background-color: #0b0f19;
+            color: #f8fafc;
+        }
+        #game-canvas {
+            display: block;
+            width: 100vw;
+            height: 100vh;
+        }
+
+        /* 顶部现代战术联机面板 */
+        #network-ui {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(11, 15, 25, 0.8);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            padding: 10px 22px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            z-index: 100;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+        }
+        .status-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background-color: #f59e0b;
+            box-shadow: 0 0 8px #f59e0b;
+            display: inline-block;
+        }
+        .status-dot.connected { background-color: #10b981; box-shadow: 0 0 10px #10b981; }
+        .status-dot.error { background-color: #ef4444; box-shadow: 0 0 10px #ef4444; }
+        
+        input[type="text"] {
+            background: rgba(15, 23, 42, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            color: #fff;
+            padding: 7px 12px;
+            border-radius: 8px;
+            outline: none;
+            width: 170px;
+            font-size: 13px;
+            transition: all 0.2s;
+        }
+        input[type="text"]:focus {
+            border-color: #38bdf8;
+            box-shadow: 0 0 8px rgba(56, 189, 248, 0.3);
+        }
+        input[type="text"]::placeholder { color: #64748b; }
+        
+        button {
+            background: linear-gradient(135deg, #2563eb, #1d4ed8);
+            color: white;
+            border: none;
+            padding: 7px 14px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 600;
+            transition: all 0.2s;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
+        }
+        button:hover { background: linear-gradient(135deg, #3b82f6, #2563eb); transform: translateY(-1px); }
+        button:active { transform: translateY(0); }
+        button:disabled { background: #334155; color: #64748b; cursor: not-allowed; box-shadow: none; transform: none; }
+        button.secondary { 
+            background: linear-gradient(135deg, #059669, #047857); 
+            box-shadow: 0 4px 12px rgba(5, 150, 105, 0.3);
+        }
+        button.secondary:hover { background: linear-gradient(135deg, #10b981, #059669); }
+
+        /* 精致战术准星 */
+        #crosshair {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            width: 24px;
+            height: 24px;
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 50;
+        }
+        #crosshair .line {
+            position: absolute;
+            background: rgba(56, 189, 248, 0.9);
+            box-shadow: 0 0 6px rgba(56, 189, 248, 0.6);
+            transition: transform 0.1s, background 0.1s;
+        }
+        #crosshair .h { top: 11px; left: 2px; width: 8px; height: 2px; }
+        #crosshair .h2 { top: 11px; right: 2px; width: 8px; height: 2px; }
+        #crosshair .v { top: 2px; left: 11px; width: 2px; height: 8px; }
+        #crosshair .v2 { bottom: 2px; left: 11px; width: 2px; height: 8px; }
+        #crosshair.hit .line {
+            background: #ef4444;
+            box-shadow: 0 0 8px #ef4444;
+            transform: scale(1.25);
+        }
+
+        /* 底部 HUD 战术卡片 */
+        #hud-bottom {
+            position: fixed;
+            bottom: 30px;
+            left: 30px;
+            right: 30px;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-end;
+            pointer-events: none;
+            z-index: 50;
+        }
+        .tactical-panel {
+            background: rgba(11, 15, 25, 0.8);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 14px 20px;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+        }
+        .hp-container { width: 280px; }
+        .hp-header {
+            font-size: 13px;
+            font-weight: 700;
+            letter-spacing: 1px;
+            margin-bottom: 8px;
+            display: flex;
+            justify-content: space-between;
+            color: #94a3b8;
+        }
+        .hp-bar-bg {
+            width: 100%;
+            height: 10px;
+            background: rgba(51, 65, 85, 0.6);
+            border-radius: 5px;
+            overflow: hidden;
+            border: 1px solid rgba(255,255,255,0.05);
+        }
+        #hp-bar-fill {
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(90deg, #ef4444, #10b981);
+            transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .stats-box {
+            font-size: 15px;
+            font-weight: bold;
+            letter-spacing: 0.5px;
+            display: flex;
+            gap: 15px;
+        }
+
+        /* 击杀播报动态流 */
+        #kill-feed {
+            position: fixed;
+            top: 90px;
+            right: 30px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: none;
+            z-index: 60;
+            align-items: flex-end;
+        }
+        .kill-msg {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(6px);
+            border-left: 3px solid #38bdf8;
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-size: 13px;
+            font-weight: 500;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+            animation: slideInFadeOut 4s forwards;
+        }
+        @keyframes slideInFadeOut {
+            0% { opacity: 0; transform: translateX(30px); }
+            10% { opacity: 1; transform: translateX(0); }
+            80% { opacity: 1; transform: translateX(0); }
+            100% { opacity: 0; transform: translateX(20px); }
+        }
+
+        /* 受击血雾红屏 */
+        #damage-overlay {
+            position: fixed;
+            inset: 0;
+            background: radial-gradient(circle, transparent 40%, rgba(225, 29, 72, 0.55) 100%);
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity 0.12s ease-out;
+            z-index: 40;
+        }
+
+        /* 死亡/重生遮罩提示 */
+        #respawn-screen {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(8px);
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 90;
+            text-align: center;
+        }
+        #respawn-screen h2 {
+            font-size: 38px;
+            color: #ef4444;
+            margin-bottom: 10px;
+            letter-spacing: 2px;
+        }
+        #respawn-screen p {
+            color: #94a3b8;
+            font-size: 16px;
+        }
+
+        /* 游戏主引导遮罩 */
+        #blocker {
+            position: fixed;
+            inset: 0;
+            background: rgba(7, 10, 18, 0.8);
+            backdrop-filter: blur(8px);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 80;
+            cursor: pointer;
+            text-align: center;
+        }
+        #blocker h1 {
+            font-size: 42px;
+            font-weight: 800;
+            margin-bottom: 12px;
+            letter-spacing: 3px;
+            background: linear-gradient(135deg, #38bdf8, #818cf8);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            text-shadow: 0 0 30px rgba(56, 189, 248, 0.3);
+        }
+        #blocker p {
+            font-size: 15px;
+            color: #94a3b8;
+            line-height: 1.8;
+        }
+        .keycap {
+            display: inline-block;
+            background: #1e293b;
+            border: 1px solid #475569;
+            border-bottom-width: 3px;
+            padding: 2px 8px;
+            border-radius: 4px;
+            color: #f1f5f9;
+            font-family: monospace;
+            font-weight: bold;
+            margin: 0 2px;
+        }
+    </style>
+
+    <!-- 引入 PeerJS (WebRTC 封装库) -->
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+
+    <!-- Import Maps 引入 Three.js 及其扩展 -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+<body>
+
+    <!-- 顶部联机面板 -->
+    <div id="network-ui">
+        <span class="status-dot" id="status-dot"></span>
+        <span id="status-text" style="font-size: 13px; font-weight: 500; color: #e2e8f0;">初始化服务器连接...</span>
+        <div style="height: 18px; width: 1px; background: rgba(255,255,255,0.15);"></div>
+        <button id="btn-copy-id" class="secondary" disabled>复制房间 ID</button>
+        <input type="text" id="input-room-id" placeholder="输入房主 ID 加入...">
+        <button id="btn-join" disabled>加入战斗</button>
+        <select id="bot-count" title="人机数量" style="background:rgba(15,23,42,.6);color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:8px;padding:6px;font-size:13px"><option value="0">人机 0</option><option value="2">人机 2</option><option value="4" selected>人机 4</option><option value="6">人机 6</option><option value="8">人机 8</option></select>
+        <span id="player-count" style="font-size: 12px; color: #64748b; font-weight: 600;">在线: 1</span>
+    </div>
+
+    <!-- 受击红屏 -->
+    <div id="damage-overlay"></div>
+
+    <!-- 死亡复活专属遮罩 -->
+    <div id="respawn-screen">
+        <h2>你已被击杀</h2>
+        <p>正在重塑战术面部与重生点，2秒后重新部署...</p>
+    </div>
+
+    <!-- 战术准星 -->
+    <div id="crosshair">
+        <div class="line h"></div>
+        <div class="line h2"></div>
+        <div class="line v"></div>
+        <div class="line v2"></div>
+    </div>
+
+    <!-- 击杀播报 -->
+    <div id="kill-feed"></div>
+
+    <!-- 底部 HUD -->
+    <div id="hud-bottom">
+        <div class="tactical-panel hp-container">
+            <div class="hp-header">
+                <span>HEALTH STATUS</span>
+                <span id="hp-value" style="color: #10b981;">100</span>
+            </div>
+            <div class="hp-bar-bg">
+                <div id="hp-bar-fill"></div>
+            </div>
+        </div>
+        <div class="tactical-panel stats-box">
+            <span>弹药: <span id="ammo-count" style="color:#fde047">30</span></span>
+            <span>击杀: <span id="kill-count" style="color: #38bdf8;">0</span></span>
+        </div>
+    </div>
+
+    <!-- 引导进入遮罩 -->
+    <div id="blocker">
+        <h1>TACTICAL ARENA 3D</h1>
+        <p>点击屏幕任意位置锁定鼠标视角并进入战斗</p>
+        <p style="font-size: 13px; color: #64748b; margin-top: 12px;">
+            <span class="keycap">W</span><span class="keycap">A</span><span class="keycap">S</span><span class="keycap">D</span> 移动 &nbsp;|&nbsp; <span class="keycap">SPACE</span> 跳跃 &nbsp;|&nbsp; <span class="keycap">左键</span> 射击 &nbsp;|&nbsp; <span class="keycap">ESC</span> 释放鼠标
+        </p>
+    </div>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+        // ==================== 1. 游戏核心配置与状态 ====================
+        const PLAYER_HEIGHT = 1.7;
+        const PLAYER_RADIUS = 0.45;
+        const MOVE_SPEED = 11.0;
+        const JUMP_VELOCITY = 8.5;
+        const GRAVITY = 22.0;
+        const MAX_HP = 100;
+        const DAMAGE_PER_HIT = 25;
+
+        const state = {
+            hp: MAX_HP,
+            kills: 0,
+            isDead: false,
+            velocity: new THREE.Vector3(),
+            canJump: false,
+            moveForward: false,
+            moveBackward: false,
+            moveLeft: false,
+            moveRight: false,
+            myId: null,
+            isHost: true,
+            roomHostId: null
+        };
+
+        const BOT_DMG = 12;
+        let ammo = 30, reloading = false, fireCd = 0;
+        const colliders = [];
+        const bots = {};
+        const sparks = [];
+        const ammoEl = document.getElementById('ammo-count');
+        const BOT_NAMES = ['Noob', 'Builder', 'Guest', 'Bacon', 'Doge', 'Zed', 'Pixel', 'Rusty'];
+        const botName = id => BOT_NAMES[(+id.split('-')[1]) % BOT_NAMES.length];
+        const displayName = id => id.startsWith('bot-') ? 'BOT ' + botName(id) : id.slice(0, 5);
+        const rand = (a, b) => a + Math.random() * (b - a);
+
+        // 合成音效（无需音频文件）
+        const AC = new (window.AudioContext || window.webkitAudioContext)();
+        const SFX = { shot: ['sawtooth', 220, 60, 0.09, 0.25], hit: ['square', 900, 700, 0.05, 0.12], kill: ['square', 500, 900, 0.15, 0.15],
+                      hurt: ['sawtooth', 180, 90, 0.18, 0.3], oof: ['square', 330, 110, 0.28, 0.25], reload: ['square', 300, 500, 0.08, 0.1] };
+        function sfx(type, vol = 1) {
+            try {
+                if (AC.state === 'suspended') AC.resume();
+                const P = SFX[type], t = AC.currentTime, o = AC.createOscillator(), g = AC.createGain();
+                o.type = P[0];
+                o.frequency.setValueAtTime(P[1], t);
+                o.frequency.exponentialRampToValueAtTime(P[2], t + P[3]);
+                g.gain.setValueAtTime(P[4] * vol, t);
+                g.gain.exponentialRampToValueAtTime(0.001, t + P[3]);
+                o.connect(g); g.connect(AC.destination);
+                o.start(t); o.stop(t + P[3] + 0.02);
+            } catch (e) {}
+        }
+        function updateAmmoUI() { ammoEl.textContent = reloading ? '换弹…' : ammo; }
+        function startReload() {
+            if (reloading || ammo === 30) return;
+            reloading = true; sfx('reload'); updateAmmoUI();
+            setTimeout(() => { ammo = 30; reloading = false; updateAmmoUI(); }, 1500);
+        }
+        function spawnSparks(pos, color) {
+            for (let i = 0; i < 8; i++) {
+                const m = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), new THREE.MeshBasicMaterial({ color }));
+                m.position.copy(pos);
+                scene.add(m);
+                sparks.push({ m, v: new THREE.Vector3(rand(-2.5, 2.5), rand(0, 4), rand(-2.5, 2.5)), life: 0.4 });
+            }
+        }
+        function updateSparks(delta) {
+            for (let i = sparks.length - 1; i >= 0; i--) {
+                const q = sparks[i];
+                q.life -= delta; q.v.y -= 15 * delta;
+                q.m.position.addScaledVector(q.v, delta);
+                q.m.scale.setScalar(Math.max(0.01, q.life / 0.4));
+                if (q.life <= 0) { scene.remove(q.m); q.m.material.dispose(); sparks.splice(i, 1); }
+            }
+        }
+        function fireLogic(delta) {
+            fireCd -= delta;
+            if (state.firing && fireCd <= 0 && controls.isLocked && !state.isDead && !reloading) {
+                if (ammo > 0) { shoot(); fireCd = 0.11; } else startReload();
+            }
+        }
+        const remotePlayers = {};
+        const tracers = [];
+
+        // ==================== 2. Three.js 场景与渲染器初始化 ====================
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x8fd3ff);
+        scene.fog = new THREE.Fog(0xcdeeff, 70, 230);
+
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, PLAYER_HEIGHT, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.toneMapping = THREE.NoToneMapping;
+        renderer.toneMappingExposure = 1.1;
+        renderer.domElement.id = 'game-canvas';
+        document.body.appendChild(renderer.domElement);
+
+        // Roblox 风格程序化贴图工具
+        function makeCanvasTex(size, draw) {
+            const c = document.createElement('canvas');
+            c.width = c.height = size;
+            draw(c.getContext('2d'), size);
+            const t = new THREE.CanvasTexture(c);
+            t.colorSpace = THREE.SRGBColorSpace;
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+            return t;
+        }
+
+        const ambientLight = new THREE.HemisphereLight(0xffffff, 0xd8c8a0, 1.25);
+        scene.add(ambientLight);
+
+        const sunLight = new THREE.DirectionalLight(0xffffff, 2.0);
+        sunLight.position.set(40, 70, 30);
+        sunLight.castShadow = true;
+        sunLight.shadow.mapSize.width = 2048;
+        sunLight.shadow.mapSize.height = 2048;
+        sunLight.shadow.camera.near = 0.5;
+        sunLight.shadow.camera.far = 150;
+        const d = 50;
+        sunLight.shadow.camera.left = -d;
+        sunLight.shadow.camera.right = d;
+        sunLight.shadow.camera.top = d;
+        sunLight.shadow.camera.bottom = -d;
+        sunLight.shadow.bias = -0.0005;
+        scene.add(sunLight);
+
+        const fillLight = new THREE.DirectionalLight(0xcfe8ff, 0.6);
+        fillLight.position.set(-30, 40, -30);
+        scene.add(fillLight);
+
+        // ==================== 3. 第一人称武器（Roblox 积木枪 + 黄色手臂） ====================
+        const gunGroup = new THREE.Group();
+        const plasticMat = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0 });
+        const gunDarkMat = plasticMat(0x3b4252);
+        const gunGreyMat = plasticMat(0x8a94a6);
+        const gunOrangeMat = plasticMat(0xff9d2e);
+        const handMat = plasticMat(0xf5cd30);
+        const sleeveMat = plasticMat(0x2f8bff);
+
+        function gunBox(w, h, d, x, y, z, mat) {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+            m.position.set(x, y, z);
+            gunGroup.add(m);
+            return m;
+        }
+        function armBox(a, b, thick, mat) {
+            const dir = new THREE.Vector3().subVectors(b, a);
+            const len = dir.length();
+            dir.normalize();
+            const m = new THREE.Mesh(new THREE.BoxGeometry(thick, thick, len), mat);
+            m.position.copy(a).add(b).multiplyScalar(0.5);
+            m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+            gunGroup.add(m);
+            return m;
+        }
+
+        // ---- AK-47 风格步枪：金属机匣 + 木质护木/枪托 + 弧形弹匣 ----
+        const woodTex = makeCanvasTex(128, (g, w) => {
+            g.fillStyle = '#9a5428'; g.fillRect(0, 0, w, w);
+            for (let k = 0; k < 40; k++) {
+                g.strokeStyle = `rgba(${60 + Math.random() * 40},${25 + Math.random() * 20},10,${0.15 + Math.random() * 0.25})`;
+                g.lineWidth = 1 + Math.random() * 2;
+                g.beginPath(); g.moveTo(0, Math.random() * w); g.bezierCurveTo(w * 0.3, Math.random() * w, w * 0.6, Math.random() * w, w, Math.random() * w); g.stroke();
+            }
+        });
+        const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.6, metalness: 0 });
+        const steelMat = new THREE.MeshStandardMaterial({ color: 0x2b2f36, roughness: 0.38, metalness: 0.45 });
+        const steelLightMat = new THREE.MeshStandardMaterial({ color: 0x59606b, roughness: 0.3, metalness: 0.5 });
+        const rifle = new THREE.Group();
+        rifle.position.set(0.26, -0.25, -0.5);
+        gunGroup.add(rifle);
+        const rb = (w, h, d, x, y, z, mat, rx = 0) => {
+            const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+            m.position.set(x, y, z); m.rotation.x = rx;
+            rifle.add(m); return m;
+        };
+        const rc = (r, len, x, y, z, mat) => {
+            const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 14), mat);
+            m.rotation.x = Math.PI / 2; m.position.set(x, y, z);
+            rifle.add(m); return m;
+        };
+        rb(0.07, 0.09, 0.34, 0, 0, 0, steelMat);                    // 机匣
+        rb(0.062, 0.02, 0.3, 0, 0.055, -0.01, steelLightMat);       // 防尘盖
+        rb(0.02, 0.025, 0.05, 0.04, 0.02, 0.02, steelLightMat);     // 拉机柄
+        rb(0.076, 0.06, 0.27, 0, -0.012, -0.31, woodMat);           // 下护木
+        rb(0.062, 0.022, 0.22, 0, 0.042, -0.3, woodMat);            // 上护木
+        rc(0.013, 0.27, 0, 0.056, -0.34, steelLightMat);            // 导气管
+        rb(0.04, 0.035, 0.05, 0, 0.045, -0.46, steelMat);           // 导气箍
+        const gunBarrel = rc(0.013, 0.3, 0, 0.012, -0.64, steelMat); // 枪管（射线起点）
+        rc(0.02, 0.07, 0, 0.012, -0.81, steelLightMat);             // 枪口制退器
+        rb(0.03, 0.035, 0.04, 0, 0.045, -0.77, steelMat);           // 准星座
+        rb(0.008, 0.05, 0.008, 0, 0.085, -0.77, steelLightMat);     // 准星
+        rb(0.045, 0.03, 0.05, 0, 0.075, -0.1, steelLightMat);       // 照门
+        rb(0.052, 0.12, 0.075, 0, -0.1, -0.04, steelMat, 0.12);     // 弹匣（弧形，三段）
+        rb(0.052, 0.12, 0.075, 0, -0.21, 0.005, steelMat, 0.32);
+        rb(0.052, 0.1, 0.075, 0, -0.3, 0.07, steelMat, 0.55);
+        rb(0.045, 0.115, 0.05, 0, -0.1, 0.13, woodMat, -0.3);       // 握把
+        rb(0.012, 0.03, 0.08, 0, -0.065, 0.06, steelMat);           // 扳机护圈
+        rb(0.056, 0.095, 0.22, 0, -0.005, 0.28, woodMat, 0.08);     // 枪托
+        rb(0.06, 0.11, 0.02, 0, -0.01, 0.4, steelMat, 0.08);        // 托底板
+
+        const muzzleFlash = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.1), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
+        muzzleFlash.position.set(0, 0.012, -0.9);
+        muzzleFlash.visible = false;
+        rifle.add(muzzleFlash);
+        let muzzleFlashT = 0;
+
+        // 双手：右手握握把，左手托护木
+        const rHandPos = new THREE.Vector3(0.26, -0.35, -0.38);
+        armBox(new THREE.Vector3(0.5, -0.6, -0.14), rHandPos, 0.13, handMat);
+        armBox(new THREE.Vector3(0.5, -0.6, -0.14), new THREE.Vector3(0.42, -0.5, -0.2), 0.15, sleeveMat);
+        gunBox(0.1, 0.1, 0.1, rHandPos.x, rHandPos.y, rHandPos.z, handMat);
+        const lHandPos = new THREE.Vector3(0.26, -0.33, -0.8);
+        armBox(new THREE.Vector3(0.0, -0.6, -0.14), lHandPos, 0.13, handMat);
+        armBox(new THREE.Vector3(0.0, -0.6, -0.14), new THREE.Vector3(0.07, -0.53, -0.25), 0.15, sleeveMat);
+        gunBox(0.1, 0.1, 0.1, lHandPos.x, lHandPos.y, lHandPos.z, handMat);
+
+        camera.add(gunGroup);
+        scene.add(camera);
+
+        // ==================== 4. 竞技场地图构建（Roblox 积木风） ====================
+        const clouds = [];
+        function buildArena() {
+            // 沙色方格地板
+            const floorTex = makeCanvasTex(128, (g, s) => {
+                const h = s / 2;
+                g.fillStyle = '#e9cf93'; g.fillRect(0, 0, s, s);
+                g.fillStyle = '#dcbf7e'; g.fillRect(0, 0, h, h); g.fillRect(h, h, h, h);
+                g.strokeStyle = 'rgba(150,115,50,0.35)'; g.lineWidth = 2;
+                [[0, 0], [h, 0], [0, h], [h, h]].forEach(([x, y]) => g.strokeRect(x + 1, y + 1, h - 2, h - 2));
+            });
+            floorTex.repeat.set(25, 25);
+            const floor = new THREE.Mesh(
+                new THREE.PlaneGeometry(100, 100),
+                new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.9, metalness: 0 })
+            );
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            // 围墙外的草地
+            const grass = new THREE.Mesh(
+                new THREE.PlaneGeometry(900, 900),
+                new THREE.MeshStandardMaterial({ color: 0x78c850, roughness: 1 })
+            );
+            grass.rotation.x = -Math.PI / 2;
+            grass.position.y = -0.05;
+            scene.add(grass);
+
+            // 顶面凸点（studs）、侧面板块、围墙方格 三种贴图
+            const studTex = makeCanvasTex(64, (g, s) => {
+                g.fillStyle = '#ececec'; g.fillRect(0, 0, s, s);
+                g.fillStyle = '#bdbdbd'; g.beginPath(); g.arc(s / 2, s / 2 + 3, 17, 0, Math.PI * 2); g.fill();
+                g.fillStyle = '#ffffff'; g.beginPath(); g.arc(s / 2, s / 2, 17, 0, Math.PI * 2); g.fill();
+                g.strokeStyle = '#cfcfcf'; g.lineWidth = 2; g.strokeRect(0, 0, s, s);
+            });
+            const panelTex = makeCanvasTex(64, (g, s) => {
+                g.fillStyle = '#f4f4f4'; g.fillRect(0, 0, s, s);
+                g.strokeStyle = '#cdcdcd'; g.lineWidth = 4; g.strokeRect(2, 2, s - 4, s - 4);
+            });
+            const wallTex = makeCanvasTex(128, (g, s) => {
+                const h = s / 2;
+                g.fillStyle = '#5f80d6'; g.fillRect(0, 0, s, s);
+                g.fillStyle = '#4e6dc0'; g.fillRect(0, 0, h, h); g.fillRect(h, h, h, h);
+                g.strokeStyle = 'rgba(30,50,110,0.35)'; g.lineWidth = 2;
+                [[0, 0], [h, 0], [0, h], [h, h]].forEach(([x, y]) => g.strokeRect(x + 1, y + 1, h - 2, h - 2));
+            });
+
+            function texMat(base, rx, ry, color, rough = 0.75) {
+                const t = base.clone();
+                t.needsUpdate = true;
+                t.repeat.set(rx, ry);
+                return new THREE.MeshStandardMaterial({ color, map: t, roughness: rough, metalness: 0 });
+            }
+
+            function createBox(x, y, z, w, h, d, color = 0xffffff, kind = 'block') {
+                const geo = new THREE.BoxGeometry(w, h, d);
+                let mats;
+                if (kind === 'wall') {
+                    const mX = texMat(wallTex, d / 4, h / 4, 0xffffff);
+                    const mZ = texMat(wallTex, w / 4, h / 4, 0xffffff);
+                    const mTop = texMat(wallTex, w / 4, d / 4, 0xffffff);
+                    mats = [mX, mX, mTop, mX, mZ, mZ];
+                } else {
+                    const mX = texMat(panelTex, d / 2, h / 2, color);
+                    const mZ = texMat(panelTex, w / 2, h / 2, color);
+                    const mTop = texMat(studTex, w / 2, d / 2, color, 0.65);
+                    mats = [mX, mX, mTop, mX, mZ, mZ];
+                }
+                const mesh = new THREE.Mesh(geo, mats);
+                mesh.position.set(x, y, z);
+                mesh.castShadow = true;
+                mesh.receiveShadow = true;
+                scene.add(mesh);
+
+                const box3 = new THREE.Box3().setFromObject(mesh);
+                colliders.push(box3);
+                return mesh;
+            }
+
+            const wallH = 6;
+            createBox(0, wallH / 2, -50, 102, wallH, 2, 0xffffff, 'wall');
+            createBox(0, wallH / 2, 50, 102, wallH, 2, 0xffffff, 'wall');
+            createBox(-50, wallH / 2, 0, 2, wallH, 102, 0xffffff, 'wall');
+            createBox(50, wallH / 2, 0, 2, wallH, 102, 0xffffff, 'wall');
+
+            createBox(0, 1.5, 0, 7, 3, 7, 0xff9d2e);
+            createBox(0, 3.75, 0, 3, 1.5, 3, 0xffd83a);
+
+            const covers = [
+                [-14, 1.25, -14, 4, 2.5, 2.5, 0x2f8bff],
+                [14, 1.25, 14, 4, 2.5, 2.5, 0x2f8bff],
+                [-14, 1.25, 14, 2.5, 2.5, 4, 0x2f8bff],
+                [14, 1.25, -14, 2.5, 2.5, 4, 0x2f8bff],
+                [-26, 1.5, 0, 3.5, 3, 9, 0x3ecf5f],
+                [26, 1.5, 0, 3.5, 3, 9, 0x3ecf5f],
+                [0, 1.5, -26, 9, 3, 3.5, 0x3ecf5f],
+                [0, 1.5, 26, 9, 3, 3.5, 0x3ecf5f],
+                [-32, 1, -32, 4.5, 2, 4.5, 0xf0483e],
+                [32, 1, 32, 4.5, 2, 4.5, 0xf0483e],
+                [-32, 1, 32, 4.5, 2, 4.5, 0xa65cf0],
+                [32, 1, -32, 4.5, 2, 4.5, 0xa65cf0]
+            ];
+            covers.forEach(c => createBox(...c));
+
+            // 台阶与高台（可以走上去、站在上面）
+            function stairs(x0, z0, dir, count, width, color) {
+                for (let k = 1; k <= count; k++) {
+                    const h = 0.5 * k;
+                    createBox(x0 + dir * (0.5 + (count - k)), h / 2, z0, 1, h, width, color);
+                }
+            }
+            stairs(3.5, 0, 1, 6, 3.5, 0xffd83a);
+            createBox(-40, 1.5, 0, 6, 3, 6, 0x2f8bff); stairs(-37, 0, 1, 6, 3.5, 0x2f8bff);
+            createBox(40, 1.5, 0, 6, 3, 6, 0xf0483e); stairs(37, 0, -1, 6, 3.5, 0xf0483e);
+            createBox(-20, 0.5, 30, 3, 1, 3, 0xffd83a); createBox(20, 0.5, -30, 3, 1, 3, 0xffd83a);
+            createBox(-8, 0.5, -34, 5, 1, 2, 0xff9d2e); createBox(8, 0.5, 34, 5, 1, 2, 0xff9d2e);
+
+            // 方块云
+            const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false });
+            for (let i = 0; i < 12; i++) {
+                const g = new THREE.Group();
+                const n = 3 + Math.floor(Math.random() * 3);
+                for (let j = 0; j < n; j++) {
+                    const m = new THREE.Mesh(
+                        new THREE.BoxGeometry(8 + Math.random() * 10, 2 + Math.random() * 2, 5 + Math.random() * 4),
+                        cloudMat
+                    );
+                    m.position.set(j * 7 - n * 3.5, Math.random() * 1.5, Math.random() * 3);
+                    g.add(m);
+                }
+                g.position.set(-150 + Math.random() * 300, 45 + Math.random() * 25, -150 + Math.random() * 300);
+                scene.add(g);
+                clouds.push(g);
+            }
+        }
+        buildArena();
+
+        function getRandomSpawnPoint() {
+            const spawns = [
+                new THREE.Vector3(-38, PLAYER_HEIGHT, -38),
+                new THREE.Vector3(38, PLAYER_HEIGHT, 38),
+                new THREE.Vector3(-38, PLAYER_HEIGHT, 38),
+                new THREE.Vector3(38, PLAYER_HEIGHT, -38),
+                new THREE.Vector3(0, PLAYER_HEIGHT, -38),
+                new THREE.Vector3(0, PLAYER_HEIGHT, 38)
+            ];
+            return spawns[Math.floor(Math.random() * spawns.length)].clone();
+        }
+        camera.position.copy(getRandomSpawnPoint());
+
+        // ==================== 5. 视角控制与键盘 ====================
+        const controls = new PointerLockControls(camera, document.body);
+        const blocker = document.getElementById('blocker');
+
+        blocker.addEventListener('click', () => {
+            if (!state.isDead) controls.lock();
+        });
+        controls.addEventListener('lock', () => blocker.style.display = 'none');
+        controls.addEventListener('unlock', () => {
+            if (!state.isDead) blocker.style.display = 'flex';
+        });
+
+        document.addEventListener('keydown', (e) => {
+            switch (e.code) {
+                case 'KeyW': state.moveForward = true; break;
+                case 'KeyS': state.moveBackward = true; break;
+                case 'KeyA': state.moveLeft = true; break;
+                case 'KeyD': state.moveRight = true; break;
+                case 'KeyR': startReload(); break;
+                case 'Space':
+                    if (state.canJump) {
+                        state.velocity.y = JUMP_VELOCITY;
+                        state.canJump = false;
+                    }
+                    break;
+            }
+        });
+
+        document.addEventListener('keyup', (e) => {
+            switch (e.code) {
+                case 'KeyW': state.moveForward = false; break;
+                case 'KeyS': state.moveBackward = false; break;
+                case 'KeyA': state.moveLeft = false; break;
+                case 'KeyD': state.moveRight = false; break;
+            }
+        });
+
+        document.addEventListener('mousedown', (e) => { if (e.button === 0) state.firing = true; });
+        document.addEventListener('mouseup', (e) => { if (e.button === 0) state.firing = false; });
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // ==================== 6. 射击判定与视觉粒子 ====================
+        const raycaster = new THREE.Raycaster();
+        const crosshairEl = document.getElementById('crosshair');
+
+        function createTracer(startPos, endPos, color = 0xfde047) {
+            const len = startPos.distanceTo(endPos);
+            const m = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.035, Math.max(len, 0.01)), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9 }));
+            m.position.copy(startPos).add(endPos).multiplyScalar(0.5);
+            m.lookAt(endPos);
+            scene.add(m);
+            tracers.push({ line: m, life: 0.12 });
+        }
+
+        function shoot() {
+            ammo--; updateAmmoUI(); sfx('shot', 0.6);
+            camera.rotation.x = Math.min(1.45, camera.rotation.x + 0.006);
+            if (ammo <= 0) startReload();
+            gunGroup.position.z = 0.08;
+            gunGroup.rotation.x = 0.08;
+            muzzleFlash.visible = true;
+            muzzleFlash.rotation.z = Math.random() * Math.PI;
+            muzzleFlashT = 0.05;
+
+            const muzzlePos = new THREE.Vector3();
+            gunBarrel.getWorldPosition(muzzlePos);
+
+            const sp = (state.moveForward || state.moveBackward || state.moveLeft || state.moveRight) ? 0.02 : 0.008;
+            raycaster.setFromCamera(new THREE.Vector2((Math.random() - 0.5) * sp, (Math.random() - 0.5) * sp), camera);
+
+            // 只收集存活且可见的远端玩家网格进行射线判定
+            const remoteMeshes = Object.values(remotePlayers).map(p => p.mesh).concat(Object.values(bots).map(b => b.mesh)).filter(m => m.visible);
+            const playerIntersects = raycaster.intersectObjects(remoteMeshes, true);
+
+            let wallDist = 120;
+            const ray = raycaster.ray;
+            for (const box of colliders) {
+                const hitPoint = new THREE.Vector3();
+                if (ray.intersectBox(box, hitPoint)) {
+                    const d = camera.position.distanceTo(hitPoint);
+                    if (d < wallDist) wallDist = d;
+                }
+            }
+
+            let hitPoint = ray.at(wallDist, new THREE.Vector3());
+            let hitPeerId = null, isHead = false;
+
+            if (playerIntersects.length > 0) {
+                const hit = playerIntersects[0];
+                if (hit.distance < wallDist) {
+                    hitPoint = hit.point;
+                    let obj = hit.object;
+                    while (obj && !obj.userData.peerId) {
+                        obj = obj.parent;
+                    }
+                    if (obj && obj.userData.peerId) {
+                        hitPeerId = obj.userData.peerId;
+                        isHead = hit.point.y - obj.position.y > 1.44;
+                    }
+                }
+            }
+
+            createTracer(muzzlePos, hitPoint, 0xfde047);
+            if (!hitPeerId) spawnSparks(hitPoint, 0xffe066);
+
+            if (hitPeerId) {
+                crosshairEl.classList.add('hit');
+                sfx('hit'); spawnSparks(hitPoint, isHead ? 0xffe066 : 0xff4d4d);
+                if (isHead) addKillFeed('爆头！', '#fde047');
+                if (bots[hitPeerId]) damageBot(hitPeerId, isHead ? 50 : DAMAGE_PER_HIT, state.myId);
+                setTimeout(() => crosshairEl.classList.remove('hit'), 150);
+            }
+
+            sendNetworkMessage({
+                type: 'SHOOT',
+                shooterId: state.myId,
+                start: muzzlePos.toArray(),
+                end: hitPoint.toArray(),
+                targetId: hitPeerId, dmg: isHead ? 50 : DAMAGE_PER_HIT
+            });
+        }
+
+        // ==================== 7. 物理与碰撞 ====================
+        function checkCollision(pos) {
+            const playerBox = new THREE.Box3(
+                new THREE.Vector3(pos.x - PLAYER_RADIUS, pos.y - PLAYER_HEIGHT + 0.6, pos.z - PLAYER_RADIUS),
+                new THREE.Vector3(pos.x + PLAYER_RADIUS, pos.y + 0.1, pos.z + PLAYER_RADIUS)
+            );
+            for (const box of colliders) {
+                if (playerBox.intersectsBox(box)) return true;
+            }
+            return false;
+        }
+
+        function getGroundY(x, z, feetY) {
+            let g = 0;
+            for (const b of colliders) {
+                if (b.max.y > feetY + 0.6) continue;
+                if (x > b.min.x - 0.3 && x < b.max.x + 0.3 && z > b.min.z - 0.3 && z < b.max.z + 0.3) g = Math.max(g, b.max.y);
+            }
+            return g;
+        }
+
+        function updatePhysics(delta) {
+            if (state.isDead) return;
+
+            gunGroup.position.z = THREE.MathUtils.lerp(gunGroup.position.z, 0, delta * 15);
+            gunGroup.rotation.x = THREE.MathUtils.lerp(gunGroup.rotation.x, 0, delta * 15);
+
+            state.velocity.x -= state.velocity.x * 10.0 * delta;
+            state.velocity.z -= state.velocity.z * 10.0 * delta;
+            state.velocity.y -= GRAVITY * delta;
+
+            const direction = new THREE.Vector3();
+            direction.z = Number(state.moveForward) - Number(state.moveBackward);
+            direction.x = Number(state.moveRight) - Number(state.moveLeft);
+            direction.normalize();
+
+            if (controls.isLocked) {
+                if (state.moveForward || state.moveBackward) state.velocity.z -= direction.z * MOVE_SPEED * 10.0 * delta;
+                if (state.moveLeft || state.moveRight) state.velocity.x -= direction.x * MOVE_SPEED * 10.0 * delta;
+            }
+
+            const forward = new THREE.Vector3();
+            camera.getWorldDirection(forward);
+            forward.y = 0;
+            forward.normalize();
+
+            const right = new THREE.Vector3();
+            right.crossVectors(forward, camera.up).normalize();
+
+            const moveX = (-state.velocity.x * right.x - state.velocity.z * forward.x) * delta;
+            const moveZ = (-state.velocity.x * right.z - state.velocity.z * forward.z) * delta;
+
+            const oldPos = camera.position.clone();
+            camera.position.x += moveX;
+            if (checkCollision(camera.position)) camera.position.x = oldPos.x;
+
+            camera.position.z += moveZ;
+            if (checkCollision(camera.position)) camera.position.z = oldPos.z;
+
+            camera.position.y += state.velocity.y * delta;
+            const gy = getGroundY(camera.position.x, camera.position.z, camera.position.y - PLAYER_HEIGHT);
+            if (camera.position.y - PLAYER_HEIGHT <= gy && state.velocity.y <= 0) {
+                state.velocity.y = 0;
+                camera.position.y = gy + PLAYER_HEIGHT;
+                state.canJump = true;
+            }
+        }
+
+        // ==================== 8. P2P WebRTC 联机系统 (PeerJS) ====================
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        const btnCopyId = document.getElementById('btn-copy-id');
+        const inputRoomId = document.getElementById('input-room-id');
+        const btnJoin = document.getElementById('btn-join');
+        const playerCountEl = document.getElementById('player-count');
+
+        const connections = {};
+
+        const peer = new Peer({
+            config: {
+                iceServers: [
+                    { urls: 'stun:stun.l.google.com:19302' },
+                    { urls: 'stun:global.stun.twilio.com:3478' }
+                ]
+            }
+        });
+
+        peer.on('open', (id) => {
+            state.myId = id;
+            state.roomHostId = id;
+            statusDot.className = 'status-dot connected';
+            statusText.textContent = `房间已就绪 (房主模式)`;
+            btnCopyId.disabled = false;
+            btnJoin.disabled = false;
+            updatePlayerCount();
+        });
+
+        peer.on('error', (err) => {
+            console.error('PeerJS Error:', err);
+            statusDot.className = 'status-dot error';
+            statusText.textContent = `网络连接异常`;
+        });
+
+        peer.on('connection', (conn) => {
+            if (!state.isHost) {
+                conn.close();
+                return;
+            }
+            setupConnection(conn);
+        });
+
+        btnJoin.addEventListener('click', () => {
+            const targetId = inputRoomId.value.trim();
+            if (!targetId || targetId === state.myId) return;
+
+            Object.values(connections).forEach(c => c.close());
+            for (const k in connections) delete connections[k];
+            Object.keys(remotePlayers).forEach(removeRemotePlayer);
+            Object.keys(bots).forEach(id => { scene.remove(bots[id].mesh); delete bots[id]; });
+
+            state.isHost = false;
+            state.roomHostId = targetId;
+            statusDot.className = 'status-dot';
+            statusText.textContent = '正在呼叫房主...';
+
+            const conn = peer.connect(targetId, { reliable: false });
+            setupConnection(conn);
+        });
+
+        btnCopyId.addEventListener('click', () => {
+            const idToCopy = state.isHost ? state.myId : state.roomHostId;
+            navigator.clipboard.writeText(idToCopy).then(() => {
+                const orig = btnCopyId.textContent;
+                btnCopyId.textContent = '已复制!';
+                setTimeout(() => btnCopyId.textContent = orig, 1500);
+            });
+        });
+
+        function setupConnection(conn) {
+            conn.on('open', () => {
+                connections[conn.peer] = conn;
+                if (!state.isHost) {
+                    statusDot.className = 'status-dot connected';
+                    statusText.textContent = `已安全接入战场`;
+                    btnJoin.disabled = true;
+                    inputRoomId.disabled = true;
+                }
+                addKillFeed(`玩家 [${conn.peer.slice(0, 5)}] 加入了游戏`, '#10b981');
+                updatePlayerCount();
+            });
+
+            conn.on('data', (data) => handleNetworkData(conn.peer, data));
+
+            conn.on('close', () => {
+                delete connections[conn.peer];
+                removeRemotePlayer(conn.peer);
+                addKillFeed(`玩家 [${conn.peer.slice(0, 5)}] 离开了游戏`, '#64748b');
+                updatePlayerCount();
+
+                if (!state.isHost) {
+                    statusDot.className = 'status-dot error';
+                    statusText.textContent = '与房主断开连接';
+                }
+            });
+        }
+
+        function handleNetworkData(senderPeerId, data) {
+            if (state.isHost) {
+                Object.values(connections).forEach(conn => {
+                    if (conn.peer !== senderPeerId && conn.open) conn.send(data);
+                });
+            }
+
+            switch (data.type) {
+                case 'STATE':
+                    updateRemotePlayer(data.id, data.pos, data.rotY, data.hp);
+                    break;
+                case 'SHOOT':
+                    if (data.shooterId !== state.myId) {
+                        const shooter = remotePlayers[data.shooterId];
+                        if (shooter) shooter.mesh.userData.flashT = 0.07;
+                        if (state.isHost && data.targetId && bots[data.targetId]) damageBot(data.targetId, data.dmg || DAMAGE_PER_HIT, data.shooterId);
+                        sfx('shot', 0.25);
+                        createTracer(
+                            new THREE.Vector3().fromArray(data.start),
+                            new THREE.Vector3().fromArray(data.end),
+                            0xf87171
+                        );
+                        if (data.targetId === state.myId && !state.isDead) {
+                            takeDamage(data.dmg || DAMAGE_PER_HIT, data.shooterId);
+                        }
+                    }
+                    break;
+                case 'BOTGONE':
+                    removeRemotePlayer(data.id);
+                    break;
+                case 'KILL':
+                    addKillFeed(`${displayName(data.killer)} 击杀了 ${displayName(data.victim)}`, '#ef4444');
+                    // 如果对方阵亡，立即隐藏该远端玩家模型
+                    killRemote(data.victim);
+                    if (data.killer === state.myId) {
+                        state.kills++;
+                        document.getElementById('kill-count').textContent = state.kills;
+                    }
+                    break;
+            }
+        }
+
+        function sendNetworkMessage(payload) {
+            Object.values(connections).forEach(conn => {
+                if (conn.open) conn.send(payload);
+            });
+        }
+
+        function updatePlayerCount() {
+            const count = Object.keys(connections).length + 1;
+            playerCountEl.textContent = `在线: ${count}`;
+        }
+
+        // ==================== 9. Roblox 风格方块角色 ====================
+        function hashStr(id) {
+            let h = 2166136261;
+            for (let i = 0; i < id.length; i++) {
+                h ^= id.charCodeAt(i);
+                h = Math.imul(h, 16777619);
+            }
+            return h >>> 0;
+        }
+
+        // 经典 Roblox 笑脸
+        let faceTexture = null;
+        function getFaceTexture() {
+            if (faceTexture) return faceTexture;
+            const c = document.createElement('canvas');
+            c.width = c.height = 128;
+            const g = c.getContext('2d');
+            g.fillStyle = '#f5cd30';
+            g.fillRect(0, 0, 128, 128);
+            g.fillStyle = '#1a1a1a';
+            g.beginPath(); g.ellipse(46, 52, 7, 11, 0, 0, Math.PI * 2); g.fill();
+            g.beginPath(); g.ellipse(82, 52, 7, 11, 0, 0, Math.PI * 2); g.fill();
+            g.strokeStyle = '#1a1a1a';
+            g.lineWidth = 7;
+            g.lineCap = 'round';
+            g.beginPath(); g.arc(64, 62, 32, 0.18 * Math.PI, 0.82 * Math.PI); g.stroke();
+            faceTexture = new THREE.CanvasTexture(c);
+            faceTexture.colorSpace = THREE.SRGBColorSpace;
+            return faceTexture;
+        }
+
+        // 头顶名牌
+        function makeNameTag(text) {
+            const c = document.createElement('canvas');
+            c.width = 256; c.height = 64;
+            const g = c.getContext('2d');
+            g.font = 'bold 30px "Segoe UI", Arial, sans-serif';
+            g.textAlign = 'center';
+            g.textBaseline = 'middle';
+            g.lineJoin = 'round';
+            g.lineWidth = 6;
+            g.strokeStyle = 'rgba(0,0,0,0.85)';
+            g.strokeText(text, 128, 34);
+            g.fillStyle = '#ffffff';
+            g.fillText(text, 128, 34);
+            const tex = new THREE.CanvasTexture(c);
+            tex.colorSpace = THREE.SRGBColorSpace;
+            const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, fog: false }));
+            sp.scale.set(1.4, 0.35, 1);
+            sp.position.y = 2.25;
+            sp.raycast = () => {}; // 名牌不参与命中判定
+            return sp;
+        }
+
+        function plastic(color) {
+            return new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0 });
+        }
+
+        // 带黑色描边的积木块
+        function blockPart(w, h, d, material) {
+            const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+            mesh.castShadow = true;
+            const edges = new THREE.LineSegments(
+                new THREE.EdgesGeometry(mesh.geometry),
+                new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 })
+            );
+            edges.raycast = () => {}; // 描边线不参与命中判定
+            mesh.add(edges);
+            mesh.userData.part = true; // 死亡时会炸成碎块
+            return mesh;
+        }
+
+        function limbPivot(x, y, w, h, d, material) {
+            const pivot = new THREE.Group();
+            pivot.position.set(x, y, 0);
+            const m = blockPart(w, h, d, material);
+            m.position.y = -h / 2;
+            pivot.add(m);
+            return pivot;
+        }
+
+        function createRemotePlayerMesh(peerId) {
+            const group = new THREE.Group();
+            group.userData.peerId = peerId;
+
+            const hv = hashStr(peerId);
+            const shirtColor = new THREE.Color().setHSL((hv % 360) / 360, 0.85, 0.52);
+            const pantsColor = new THREE.Color().setHSL(((hv >>> 9) % 360) / 360, 0.7, 0.4);
+            const skinMat = plastic(0xf5cd30);
+            const U = 0.36; // 1 个 Roblox 单位
+
+            // 躯干
+            const torso = blockPart(U * 2, U * 2, U, plastic(shirtColor));
+            torso.position.y = U * 3;
+            group.add(torso);
+
+            // 头（正面 -Z 贴笑脸）
+            const faceMat = new THREE.MeshStandardMaterial({ map: getFaceTexture(), roughness: 0.45, metalness: 0 });
+            const head = blockPart(0.46, 0.46, 0.46, [skinMat, skinMat, skinMat, skinMat, skinMat, faceMat]);
+            head.position.y = U * 4 + 0.23;
+            group.add(head);
+
+            // 四肢（以肩/髋为转轴，方便摆动）
+            const armR = limbPivot(U * 1.5, U * 4 - 0.02, U, U * 2, U, skinMat);
+            const armL = limbPivot(-U * 1.5, U * 4 - 0.02, U, U * 2, U, skinMat);
+            const legMat = plastic(pantsColor);
+            const legR = limbPivot(U / 2, U * 2, U, U * 2, U, legMat);
+            const legL = limbPivot(-U / 2, U * 2, U, U * 2, U, legMat);
+            group.add(armR, armL, legR, legL);
+
+            // 右手端枪（手臂前平举）
+            armR.rotation.x = 1.5;
+            armL.rotation.x = 0;
+            const gun = new THREE.Group();
+            gun.position.set(0, -U * 2 + 0.06, 0);
+            const gb = (w, h, d, x, y, z, mat) => {
+                const m = blockPart(w, h, d, mat);
+                m.userData.part = false;
+                m.position.set(x, y, z);
+                gun.add(m);
+                return m;
+            };
+            gb(0.09, 0.5, 0.13, 0, -0.1, 0, plastic(0x3b4252));           // 枪身
+            gb(0.05, 0.3, 0.05, 0, -0.45, 0, plastic(0x8a94a6));          // 枪管
+            gb(0.07, 0.1, 0.16, 0, -0.05, 0.13, plastic(0xff9d2e));       // 弹匣
+            gb(0.05, 0.12, 0.05, 0, -0.2, -0.1, plastic(0x8a94a6));       // 瞄具
+            const flash = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.16), new THREE.MeshBasicMaterial({ color: 0xffe066 }));
+            flash.position.set(0, -0.7, 0);
+            flash.visible = false;
+            flash.raycast = () => {};
+            gun.add(flash);
+            armR.add(gun);
+
+            // 名牌
+            group.add(makeNameTag(peerId.startsWith('bot-') ? displayName(peerId) : 'Player ' + peerId.slice(0, 5)));
+
+            group.userData.limbs = { armL, armR, legL, legR, flash };
+            group.userData.flashT = 0;
+
+            scene.add(group);
+            return group;
+        }
+
+        // 走路 / 跳跃 / 开火 动画
+        function animateCharacter(p, speed, delta) {
+            const L = p.mesh.userData.limbs;
+            if (!L) return;
+            const moving = speed > 0.8;
+            p.swing = THREE.MathUtils.lerp(p.swing ?? 0, moving ? 1 : 0, Math.min(1, delta * 10));
+            p.phase = (p.phase || 0) + Math.min(speed, 14) * delta * 0.75;
+            const a = Math.sin(p.phase) * 0.85 * p.swing;
+            const air = p.targetPos.y > 0.15;
+
+            L.legL.rotation.x = air ? -0.45 : a;
+            L.legR.rotation.x = air ? 0.3 : -a;
+            L.legL.rotation.z = air ? -0.18 : 0;
+            L.legR.rotation.z = air ? 0.18 : 0;
+            L.armL.rotation.x = air ? 2.4 : -a * 0.9;
+            L.armL.rotation.z = air ? -0.4 : 0;
+
+            const ud = p.mesh.userData;
+            if (ud.flashT > 0) {
+                ud.flashT -= delta;
+                L.flash.visible = true;
+            } else {
+                L.flash.visible = false;
+            }
+        }
+
+        // 死亡时像 Roblox 一样炸成方块碎片
+        const debris = [];
+        function spawnDebris(group) {
+            group.updateMatrixWorld(true);
+            const center = new THREE.Vector3(group.position.x, group.position.y + 1.0, group.position.z);
+            const parts = [];
+            group.traverse(o => { if (o.isMesh && o.userData.part) parts.push(o); });
+            parts.forEach(m => {
+                const wp = new THREE.Vector3();
+                const wq = new THREE.Quaternion();
+                m.getWorldPosition(wp);
+                m.getWorldQuaternion(wq);
+                const piece = new THREE.Mesh(m.geometry, m.material);
+                piece.position.copy(wp);
+                piece.quaternion.copy(wq);
+                piece.castShadow = true;
+                scene.add(piece);
+                const out = wp.clone().sub(center).normalize().multiplyScalar(3.5);
+                debris.push({
+                    mesh: piece,
+                    vel: new THREE.Vector3(out.x + (Math.random() - 0.5) * 2, 4 + Math.random() * 3, out.z + (Math.random() - 0.5) * 2),
+                    spin: new THREE.Vector3((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12),
+                    life: 1.7
+                });
+            });
+        }
+
+        function updateDebris(delta) {
+            for (let i = debris.length - 1; i >= 0; i--) {
+                const d = debris[i];
+                d.life -= delta;
+                d.vel.y -= 18 * delta;
+                d.mesh.position.addScaledVector(d.vel, delta);
+                if (d.mesh.position.y < 0.2) {
+                    d.mesh.position.y = 0.2;
+                    d.vel.y *= -0.35;
+                    d.vel.x *= 0.8;
+                    d.vel.z *= 0.8;
+                    d.spin.multiplyScalar(0.7);
+                }
+                d.mesh.rotation.x += d.spin.x * delta;
+                d.mesh.rotation.y += d.spin.y * delta;
+                d.mesh.rotation.z += d.spin.z * delta;
+                if (d.life < 0.4) d.mesh.scale.setScalar(Math.max(0.001, d.life / 0.4));
+                if (d.life <= 0) {
+                    scene.remove(d.mesh);
+                    debris.splice(i, 1);
+                }
+            }
+        }
+
+        function killRemote(peerId) {
+            const p = remotePlayers[peerId];
+            if (!p || !p.mesh.visible) return;
+            spawnDebris(p.mesh);
+            sfx('oof', 0.5);
+            p.mesh.visible = false;
+        }
+
+        function updateRemotePlayer(peerId, posArr, rotY, hp) {
+            if (!peerId || peerId === state.myId) return;
+
+            if (!remotePlayers[peerId]) {
+                remotePlayers[peerId] = {
+                    mesh: createRemotePlayerMesh(peerId),
+                    targetPos: new THREE.Vector3().fromArray(posArr),
+                    targetRotY: rotY,
+                    hp: hp
+                };
+                remotePlayers[peerId].mesh.position.copy(remotePlayers[peerId].targetPos);
+                remotePlayers[peerId].mesh.position.y -= PLAYER_HEIGHT;
+            } else {
+                const p = remotePlayers[peerId];
+                p.targetPos.set(posArr[0], posArr[1] - PLAYER_HEIGHT, posArr[2]);
+                p.targetRotY = rotY;
+                p.hp = hp;
+                // 血量归零：炸成碎块；复活：在新位置直接出现
+                if (hp > 0) {
+                    if (!p.mesh.visible) {
+                        p.mesh.visible = true;
+                        p.mesh.position.copy(p.targetPos);
+                    }
+                } else {
+                    killRemote(peerId);
+                }
+            }
+        }
+
+        function removeRemotePlayer(peerId) {
+            if (remotePlayers[peerId]) {
+                scene.remove(remotePlayers[peerId].mesh);
+                delete remotePlayers[peerId];
+            }
+        }
+
+        // ==================== 10. 受击反馈、死亡消失与固定重生脸流程 ====================
+        const hpValueEl = document.getElementById('hp-value');
+        const hpBarFillEl = document.getElementById('hp-bar-fill');
+        const damageOverlay = document.getElementById('damage-overlay');
+        const respawnScreen = document.getElementById('respawn-screen');
+        const killFeedEl = document.getElementById('kill-feed');
+
+        function takeDamage(amount, attackerId) {
+            state.hp = Math.max(0, state.hp - amount);
+            updateHpUI();
+
+            damageOverlay.style.opacity = '1';
+            sfx('hurt');
+            setTimeout(() => damageOverlay.style.opacity = '0', 180);
+
+            if (state.hp <= 0 && !state.isDead) {
+                state.isDead = true;
+                
+                // 释放鼠标锁定，显示死亡/重生遮罩
+                controls.unlock();
+                blocker.style.display = 'none';
+                respawnScreen.style.display = 'flex';
+
+                addKillFeed(`你被 ${displayName(attackerId)} 击杀`, '#ef4444');
+
+                // 通知全服自己阵亡（广播击杀与血量归零）
+                sendNetworkMessage({
+                    type: 'KILL',
+                    killer: attackerId,
+                    victim: state.myId
+                });
+
+                // 2秒后固定重生：恢复满血、隐藏死亡遮罩、随机传送到安全出生点
+                setTimeout(() => {
+                    state.hp = MAX_HP;
+                    ammo = 30; reloading = false; updateAmmoUI();
+                    state.isDead = false;
+                    state.velocity.set(0, 0, 0);
+                    camera.position.copy(getRandomSpawnPoint());
+                    updateHpUI();
+                    
+                    respawnScreen.style.display = 'none';
+                    blocker.style.display = 'flex'; // 提示点击重新锁定进入战斗
+                }, 2000);
+            }
+        }
+
+        function updateHpUI() {
+            hpValueEl.textContent = state.hp;
+            hpBarFillEl.style.width = `${(state.hp / MAX_HP) * 100}%`;
+        }
+
+        function addKillFeed(text, borderColor = '#38bdf8') {
+            const div = document.createElement('div');
+            div.className = 'kill-msg';
+            div.style.borderLeftColor = borderColor;
+            div.textContent = text;
+            killFeedEl.appendChild(div);
+            setTimeout(() => div.remove(), 4000);
+        }
+
+        // ==================== 12. 人机 AI（房主模拟，状态同步给所有玩家） ====================
+        function hasLOS(a, b) {
+            const dir = b.clone().sub(a);
+            const dist = dir.length();
+            dir.normalize();
+            const ray = new THREE.Ray(a, dir), hp = new THREE.Vector3();
+            for (const box of colliders) {
+                if (ray.intersectBox(box, hp) && a.distanceTo(hp) < dist - 0.3) return false;
+            }
+            return true;
+        }
+        function botCollides(x, z) {
+            const r = 0.45;
+            for (const bx of colliders) {
+                if (x + r > bx.min.x && x - r < bx.max.x && z + r > bx.min.z && z - r < bx.max.z && bx.max.y > 0.1) return true;
+            }
+            return false;
+        }
+        function spawnBot(i) {
+            const id = 'bot-' + i;
+            const pos = getRandomSpawnPoint(); pos.y = 0;
+            const b = { id, hp: MAX_HP, pos, targetPos: pos, yaw: 0, wp: null, t: 0, cd: 1, react: 0, strafe: 1, strafeT: 0, syncT: 0, stuck: 0,
+                        alive: true, respawn: 0, target: null, speed: 6.5, mesh: createRemotePlayerMesh(id) };
+            b.mesh.position.copy(pos);
+            bots[id] = b;
+        }
+        function setBotCount(n) {
+            if (!state.isHost) return;
+            Object.keys(bots).forEach(id => { scene.remove(bots[id].mesh); delete bots[id]; sendNetworkMessage({ type: 'BOTGONE', id }); });
+            for (let i = 0; i < n; i++) spawnBot(i);
+        }
+        function pickTarget(b, eye) {
+            const c = [];
+            if (state.myId && !state.isDead) c.push({ id: state.myId, eye: camera.position.clone().setY(camera.position.y - 0.3), human: true });
+            for (const [id, p] of Object.entries(remotePlayers)) {
+                if (p.mesh.visible) c.push({ id, eye: new THREE.Vector3(p.mesh.position.x, 1.3, p.mesh.position.z), human: true });
+            }
+            for (const o of Object.values(bots)) {
+                if (o !== b && o.alive) c.push({ id: o.id, eye: new THREE.Vector3(o.pos.x, 1.3, o.pos.z), human: false });
+            }
+            let best = null, bd = 55;
+            for (const t of c) {
+                const d = eye.distanceTo(t.eye) * (t.human ? 0.7 : 1);
+                if (d < bd && hasLOS(eye, t.eye)) { bd = d; best = t; }
+            }
+            return best;
+        }
+        function damageBot(id, dmg, killerId) {
+            const b = bots[id];
+            if (!b || !b.alive) return;
+            b.hp -= dmg;
+            if (b.hp > 0) return;
+            b.alive = false; b.respawn = 4;
+            spawnDebris(b.mesh); sfx('oof', 0.5);
+            b.mesh.visible = false;
+            addKillFeed(`${displayName(killerId)} 击杀了 ${displayName(id)}`, '#ef4444');
+            sendNetworkMessage({ type: 'KILL', killer: killerId, victim: id });
+            if (killerId === state.myId) {
+                state.kills++;
+                document.getElementById('kill-count').textContent = state.kills;
+                sfx('kill');
+            }
+        }
+        function updateBots(delta) {
+            for (const b of Object.values(bots)) {
+                if (!b.alive) {
+                    b.respawn -= delta;
+                    if (b.respawn <= 0) {
+                        b.alive = true; b.hp = MAX_HP; b.target = null;
+                        b.pos.copy(getRandomSpawnPoint()); b.pos.y = 0;
+                        b.mesh.position.copy(b.pos); b.mesh.visible = true;
+                    }
+                    continue;
+                }
+                b.t -= delta; b.cd -= delta; b.react -= delta; b.strafeT -= delta; b.syncT -= delta;
+                const eye = new THREE.Vector3(b.pos.x, 1.6, b.pos.z);
+                if (b.t <= 0) {
+                    b.t = 0.25;
+                    const prev = b.target;
+                    b.target = pickTarget(b, eye);
+                    if (b.target && !prev) b.react = 0.4;
+                }
+                const tg = b.target, dir = new THREE.Vector3(), face = new THREE.Vector3();
+                if (tg) {
+                    const to = tg.eye.clone().sub(eye); to.y = 0;
+                    const dist = to.length(); to.normalize();
+                    if (b.strafeT <= 0) { b.strafeT = rand(1, 2.5); b.strafe = Math.random() < 0.5 ? -1 : 1; }
+                    dir.copy(to).multiplyScalar(dist > 16 ? 1 : dist < 7 ? -0.8 : 0.1);
+                    dir.x += -to.z * b.strafe * 0.9; dir.z += to.x * b.strafe * 0.9;
+                    face.copy(to);
+                } else {
+                    if (!b.wp || Math.hypot(b.wp.x - b.pos.x, b.wp.z - b.pos.z) < 2) b.wp = new THREE.Vector3(rand(-42, 42), 0, rand(-42, 42));
+                    dir.set(b.wp.x - b.pos.x, 0, b.wp.z - b.pos.z).normalize();
+                    face.copy(dir);
+                }
+                let speed = 0;
+                if (dir.lengthSq() > 0.01) {
+                    dir.normalize();
+                    const step = b.speed * delta, ox = b.pos.x, oz = b.pos.z;
+                    if (!botCollides(ox + dir.x * step, oz)) b.pos.x = ox + dir.x * step;
+                    if (!botCollides(b.pos.x, oz + dir.z * step)) b.pos.z = oz + dir.z * step;
+                    b.pos.x = THREE.MathUtils.clamp(b.pos.x, -48, 48);
+                    b.pos.z = THREE.MathUtils.clamp(b.pos.z, -48, 48);
+                    const moved = Math.hypot(b.pos.x - ox, b.pos.z - oz);
+                    speed = moved / Math.max(delta, 0.0001);
+                    if (moved < step * 0.3) {
+                        b.stuck += delta;
+                        if (b.stuck > 0.6) { b.stuck = 0; b.wp = null; b.strafe *= -1; }
+                    } else b.stuck = 0;
+                }
+                if (face.lengthSq() > 0) {
+                    let diff = Math.atan2(-face.x, -face.z) - b.yaw;
+                    while (diff < -Math.PI) diff += Math.PI * 2;
+                    while (diff > Math.PI) diff -= Math.PI * 2;
+                    b.yaw += diff * Math.min(1, delta * 10);
+                }
+                b.mesh.position.set(b.pos.x, b.pos.y, b.pos.z);
+                b.mesh.rotation.y = b.yaw;
+                animateCharacter(b, speed, delta);
+
+                if (tg && b.cd <= 0 && b.react <= 0) {
+                    b.cd = rand(0.55, 0.9);
+                    const dist = eye.distanceTo(tg.eye);
+                    const hit = Math.random() < Math.max(0.12, 0.6 - dist * 0.01);
+                    const end = tg.eye.clone();
+                    if (!hit) { end.x += rand(-1.5, 1.5); end.y += rand(-1, 1); end.z += rand(-1.5, 1.5); }
+                    const start = new THREE.Vector3(b.pos.x - Math.sin(b.yaw) * 0.9, 1.25, b.pos.z - Math.cos(b.yaw) * 0.9);
+                    createTracer(start, end, 0xf87171);
+                    b.mesh.userData.flashT = 0.07;
+                    const vol = Math.max(0, 1 - camera.position.distanceTo(start) / 45);
+                    if (vol > 0) sfx('shot', vol * 0.5);
+                    sendNetworkMessage({ type: 'SHOOT', shooterId: b.id, start: start.toArray(), end: end.toArray(), targetId: hit ? tg.id : null, dmg: BOT_DMG });
+                    if (hit) {
+                        if (tg.id === state.myId) takeDamage(BOT_DMG, b.id);
+                        else if (bots[tg.id]) damageBot(tg.id, BOT_DMG, b.id);
+                    }
+                }
+                if (b.syncT <= 0) {
+                    b.syncT = 0.05;
+                    sendNetworkMessage({ type: 'STATE', id: b.id, pos: [b.pos.x, PLAYER_HEIGHT + b.pos.y, b.pos.z], rotY: b.yaw, hp: b.hp });
+                }
+            }
+        }
+        const botSel = document.getElementById('bot-count');
+        botSel.addEventListener('change', () => setBotCount(+botSel.value));
+        botSel.addEventListener('keydown', e => e.stopPropagation());
+        setBotCount(+botSel.value);
+
+        // ==================== 11. 主循环渲染 ====================
+        const clock = new THREE.Clock();
+        let syncTimer = 0;
+        const SYNC_INTERVAL = 1 / 20;
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = Math.min(clock.getDelta(), 0.1);
+
+            updatePhysics(delta);
+            fireLogic(delta);
+            if (state.isHost) updateBots(delta);
+            updateSparks(delta);
+
+            Object.values(remotePlayers).forEach(p => {
+                if (!p.mesh.visible) return;
+                const prevX = p.mesh.position.x, prevZ = p.mesh.position.z;
+                p.mesh.position.lerp(p.targetPos, delta * 15);
+                let diff = p.targetRotY - p.mesh.rotation.y;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                p.mesh.rotation.y += diff * delta * 15;
+                const speed = Math.hypot(p.mesh.position.x - prevX, p.mesh.position.z - prevZ) / Math.max(delta, 0.0001);
+                animateCharacter(p, speed, delta);
+            });
+
+            updateDebris(delta);
+            clouds.forEach(c => {
+                c.position.x += delta * 1.5;
+                if (c.position.x > 170) c.position.x = -170;
+            });
+            if (muzzleFlashT > 0) {
+                muzzleFlashT -= delta;
+                if (muzzleFlashT <= 0) muzzleFlash.visible = false;
+            }
+
+            for (let i = tracers.length - 1; i >= 0; i--) {
+                tracers[i].life -= delta;
+                tracers[i].line.material.opacity = Math.max(0, tracers[i].life / 0.12);
+                if (tracers[i].life <= 0) {
+                    scene.remove(tracers[i].line);
+                    tracers[i].line.geometry.dispose();
+                    tracers[i].line.material.dispose();
+                    tracers[i].line.items = null;
+                    tracers.splice(i, 1);
+                }
+            }
+
+            syncTimer += delta;
+            if (syncTimer >= SYNC_INTERVAL && state.myId) {
+                syncTimer = 0;
+                const euler = new THREE.Euler().setFromQuaternion(camera.quaternion, 'YXZ');
+                sendNetworkMessage({
+                    type: 'STATE',
+                    id: state.myId,
+                    pos: [
+                        Number(camera.position.x.toFixed(2)),
+                        Number(camera.position.y.toFixed(2)),
+                        Number(camera.position.z.toFixed(2))
+                    ],
+                    rotY: Number(euler.y.toFixed(2)),
+                    hp: state.hp
+                });
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        animate();
+    </script>
+</body>
+</html>
